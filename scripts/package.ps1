@@ -97,7 +97,7 @@ else {
 }
 
 if ($isccPath) {
-    & $isccPath "/DMyAppVersion=$Version" (Join-Path $repoRoot "installer\GptController.iss")
+    & $isccPath "/DMyAppVersion=$Version" "/DPublishDir=$publishDirectory" "/O$artifactRoot" (Join-Path $repoRoot "installer\GptController.iss")
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup compiler failed with exit code $LASTEXITCODE."
     }

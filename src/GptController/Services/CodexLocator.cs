@@ -299,7 +299,6 @@ public sealed class CodexLocator : ICodexRuntimeLocator
                 FileName = "powershell.exe",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
-                RedirectStandardError = true,
                 CreateNoWindow = true
             };
             startInfo.ArgumentList.Add("-NoProfile");

@@ -99,6 +99,10 @@ public sealed class SwitchCoordinator
             {
                 await _vault.SetActiveProfileAsync(journal.PreviousProfileId.Value, cancellationToken);
             }
+            else
+            {
+                await _vault.ClearActiveProfileAsync(cancellationToken);
+            }
 
             if (journal.PreviousAuthExisted)
             {
@@ -179,6 +183,7 @@ public sealed class SwitchCoordinator
 
         byte[]? targetCredential = null;
         byte[]? previousLive = null;
+        var restartOnPreparationFailure = false;
         try
         {
             try
@@ -201,6 +206,7 @@ public sealed class SwitchCoordinator
             }
 
             var wasChatGptRunning = _processController.IsChatGptRunning();
+            restartOnPreparationFailure = wasChatGptRunning;
             progress?.Report(SwitchStage.StoppingChatGpt);
             if (!await _processController.StopChatGptAsync(cancellationToken))
             {
@@ -217,12 +223,12 @@ public sealed class SwitchCoordinator
                 blockers = await _processController.FindBlockingCodexProcessesAsync(
                     cancellationToken);
             }
-            catch (TimeoutException)
+            catch (Exception exception) when (exception is TimeoutException or IOException)
             {
                 await RestartIfStoppedAsync(wasChatGptRunning, cancellationToken);
                 return SwitchResult.Failure(
                     SwitchStatus.ProcessBlocked,
-                    "检查共享认证进程超时。为保护当前登录状态，已取消切换。");
+                    "无法完成共享认证进程检查，已取消切换。");
             }
 
             if (blockers.Count > 0)
@@ -236,24 +242,16 @@ public sealed class SwitchCoordinator
             var localStatePath = Path.Combine(_paths.CodexHome, ".codex-global-state.json");
             byte[]? localStateUpdate = null;
             string? localStateBackupName = null;
-            try
+            if (File.Exists(localStatePath))
             {
-                if (File.Exists(localStatePath))
+                var originalState = await File.ReadAllBytesAsync(localStatePath, cancellationToken);
+                localStateUpdate = LocalProjectStateCompatibility.Prepare(originalState, targetCredential);
+                if (localStateUpdate is not null)
                 {
-                    var originalState = await File.ReadAllBytesAsync(localStatePath, cancellationToken);
-                    localStateUpdate = LocalProjectStateCompatibility.Prepare(originalState, targetCredential);
-                    if (localStateUpdate is not null)
-                    {
-                        localStateBackupName = $"codex-local-state-{Guid.NewGuid():N}.json";
-                        await AtomicFile.WriteAllBytesAsync(
-                            Path.Combine(_paths.Backups, localStateBackupName), originalState, cancellationToken);
-                    }
+                    localStateBackupName = $"codex-local-state-{Guid.NewGuid():N}.json";
+                    await AtomicFile.WriteAllBytesAsync(
+                        Path.Combine(_paths.Backups, localStateBackupName), originalState, cancellationToken);
                 }
-            }
-            catch
-            {
-                await RestartIfStoppedAsync(wasChatGptRunning, CancellationToken.None);
-                throw;
             }
 
             var previous = await _vault.GetActiveProfileAsync(cancellationToken);
@@ -284,6 +282,7 @@ public sealed class SwitchCoordinator
                 _paths.TransactionFile,
                 JsonSerializer.SerializeToUtf8Bytes(journal, JsonOptions),
                 cancellationToken);
+            restartOnPreparationFailure = false;
 
             try
             {
@@ -342,6 +341,10 @@ public sealed class SwitchCoordinator
                     {
                         await _vault.SetActiveProfileAsync(previous.Id, CancellationToken.None);
                     }
+                    else
+                    {
+                        await _vault.ClearActiveProfileAsync(CancellationToken.None);
+                    }
 
                     if (previousAuthExisted)
                     {
@@ -365,6 +368,11 @@ public sealed class SwitchCoordinator
                         "切换和自动恢复均失败。请不要启动 ChatGPT，并从应用的恢复状态重试。");
                 }
             }
+        }
+        catch when (restartOnPreparationFailure)
+        {
+            await RestartIfStoppedAsync(true, CancellationToken.None);
+            throw;
         }
         finally
         {
@@ -461,7 +469,14 @@ public sealed class SwitchCoordinator
 
         if (!journal.PreviousAuthExisted)
         {
-            AtomicFile.TryDelete(_paths.LiveAuthFile);
+            try
+            {
+                File.Delete(_paths.LiveAuthFile);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Removing the Codex home already restored the original absence of auth.json.
+            }
             return;
         }
 

@@ -9,6 +9,27 @@ namespace GptController.Tests;
 public sealed class SwitchCoordinatorTests
 {
     [Fact]
+    public async Task FirstSwitchRecoveryRetriesLockedCredentialAndClearsActiveProfile()
+    {
+        await using var harness = await SwitchHarness.CreateAsync(new SuccessfulProcessController());
+        await harness.Vault.SetActiveProfileAsync(harness.Profile.Id);
+        await File.WriteAllBytesAsync(harness.Paths.LiveAuthFile, CreateCredential(harness.Profile.AccountId));
+        var journal = new SwitchJournal(null, harness.Profile.Id, false, null, DateTimeOffset.UtcNow);
+        await File.WriteAllBytesAsync(harness.Paths.TransactionFile,
+            JsonSerializer.SerializeToUtf8Bytes(journal, JsonSerializerOptions.Web));
+
+        using (File.OpenRead(harness.Paths.LiveAuthFile))
+        {
+            Assert.False(await harness.Coordinator.RecoverPendingTransactionAsync());
+            Assert.True(File.Exists(harness.Paths.TransactionFile));
+        }
+        Assert.True(await harness.Coordinator.RecoverPendingTransactionAsync());
+        Assert.False(File.Exists(harness.Paths.LiveAuthFile));
+        Assert.Null(await harness.Vault.GetActiveProfileAsync());
+        Assert.False(File.Exists(harness.Paths.TransactionFile));
+    }
+
+    [Fact]
     public async Task SuccessfulSwitchReportsEveryStageInOrder()
     {
         await using var harness = await SwitchHarness.CreateAsync(
@@ -31,6 +52,20 @@ public sealed class SwitchCoordinatorTests
                 SwitchStage.Completed
             ],
             stages);
+    }
+
+    [Fact]
+    public async Task UnreadableLiveCredentialRestartsClientBeforeJournalCreation()
+    {
+        var process = new ScriptedProcessController();
+        await using var harness = await SwitchHarness.CreateAsync(process, withPreviousProfile: true);
+        using (File.Open(harness.Paths.LiveAuthFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.ThrowsAsync<IOException>(() => harness.Coordinator.SwitchAsync(harness.Profile.Id));
+        }
+        Assert.True(process.IsRunning);
+        Assert.False(File.Exists(harness.Paths.TransactionFile));
+        Assert.Equal(CreateCredential("previous-account"), await File.ReadAllBytesAsync(harness.Paths.LiveAuthFile));
     }
 
     [Fact]

@@ -82,7 +82,12 @@ public sealed class OAuthAccountService
                              cancellationToken))
             {
                 var login = await client.StartChatGptLoginAsync(cancellationToken);
-                _openBrowser(login.AuthUrl);
+                if (!Uri.TryCreate(login.AuthUrl, UriKind.Absolute, out var loginUri) ||
+                    loginUri.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(loginUri.Host))
+                {
+                    throw new InvalidDataException("官方登录没有返回有效的 HTTPS 登录地址。");
+                }
+                _openBrowser(loginUri.AbsoluteUri);
                 status?.Invoke("请在浏览器中完成 ChatGPT 登录…");
                 await client.WaitForLoginCompletedAsync(
                     login.LoginId,

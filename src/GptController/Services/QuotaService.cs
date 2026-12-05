@@ -91,7 +91,7 @@ public sealed class QuotaService
     private readonly QuotaParser _quotaParser;
     private readonly OperationGate _operationGate;
     private readonly RedactingLogger _logger;
-    private readonly ConcurrentDictionary<Guid, Task<AccountProfile>> _inflight = new();
+    private readonly ConcurrentDictionary<Guid, Lazy<Task<AccountProfile>>> _inflight = new();
 
     public QuotaService(
         AppPaths paths,
@@ -141,9 +141,16 @@ public sealed class QuotaService
         QuotaRefreshReason reason = QuotaRefreshReason.Manual,
         CancellationToken cancellationToken = default)
     {
-        return _inflight.GetOrAdd(
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<AccountProfile>(cancellationToken);
+        }
+
+        var refresh = _inflight.GetOrAdd(
             profileId,
-            _ => RefreshCoreAndReleaseAsync(profileId, reason, cancellationToken));
+            _ => new Lazy<Task<AccountProfile>>(
+                () => RefreshCoreAndReleaseAsync(profileId, reason, cancellationToken)));
+        return refresh.Value;
     }
 
     private async Task<AccountProfile> RefreshCoreAndReleaseAsync(

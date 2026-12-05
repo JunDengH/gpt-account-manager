@@ -113,7 +113,7 @@ public sealed class ChatGptProcessController : IChatGptProcessController
         const string command =
             """
             $owners = @('ChatGPT.exe', 'Code.exe', 'Code - Insiders.exe', 'VSCodium.exe')
-            $all = Get-CimInstance Win32_Process
+            $all = Get-CimInstance Win32_Process -ErrorAction Stop
             $byId = @{}
             foreach ($item in $all) { $byId[[int]$item.ProcessId] = $item }
             $result = foreach ($item in $all) {
@@ -144,7 +144,6 @@ public sealed class ChatGptProcessController : IChatGptProcessController
                 FileName = "powershell.exe",
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
-                RedirectStandardError = true,
                 CreateNoWindow = true
             };
             startInfo.ArgumentList.Add("-NoProfile");
@@ -172,7 +171,11 @@ public sealed class ChatGptProcessController : IChatGptProcessController
             }
 
             var output = (await outputTask).Trim();
-            if (process.ExitCode != 0 || string.IsNullOrWhiteSpace(output))
+            if (process.ExitCode != 0)
+            {
+                throw new IOException($"Process inspection exited with code {process.ExitCode}.");
+            }
+            if (string.IsNullOrWhiteSpace(output))
             {
                 return [];
             }
@@ -203,7 +206,7 @@ public sealed class ChatGptProcessController : IChatGptProcessController
             await _logger.WarningAsync(
                 "process.inspect",
                 $"Could not inspect external app-server processes: {exception.Message}");
-            return [];
+            throw new IOException("无法检查共享认证进程。", exception);
         }
     }
 

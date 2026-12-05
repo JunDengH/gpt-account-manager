@@ -5,7 +5,9 @@
 #define MyAppName "GPT Controller"
 #define MyAppPublisher "GPT Controller contributors"
 #define MyAppExeName "GptController.exe"
-#define PublishDir "..\artifacts\publish"
+#ifndef PublishDir
+  #define PublishDir "..\artifacts\publish"
+#endif
 #define LegacyAppName "GPT Account Manager"
 #define LegacyAppExeName "GptAccountManager.exe"
 #define LegacyCredentialHelperName "GptAccountManager.CredentialHelper.exe"
