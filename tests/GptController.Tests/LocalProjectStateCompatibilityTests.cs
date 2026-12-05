@@ -74,6 +74,18 @@ public sealed class LocalProjectStateCompatibilityTests
             Encoding.UTF8.GetBytes("{\"electron-account-renderer-state-v1\":{\"inactive\":[]}}"), Credential()));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnknownProjectCatalogIsPreserved(bool active)
+    {
+        var root = CreateState();
+        var scope = active ? root : TargetGlobals(root);
+        scope["local-projects"] = new JsonArray("new-format");
+        Assert.Throws<InvalidDataException>(() =>
+            LocalProjectStateCompatibility.Prepare(Encoding.UTF8.GetBytes(root.ToJsonString()), Credential()));
+    }
+
     [Fact]
     public void RemovedSavedFolderDoesNotBecomeAProjectEvenWhenDirectoryStillExists()
     {
@@ -116,6 +128,8 @@ public sealed class LocalProjectStateCompatibilityTests
         target["thread-project-assignments"] = old["thread-project-assignments"]!.DeepClone();
         target["project-order"] = new JsonArray("local-project", "g-p-cloud");
         target["pinned-project-ids"] = new JsonArray("local-project");
+        const string serverMap = "app-server-project-id-by-legacy-project-id-by-host";
+        target[serverMap] = old[serverMap]!.DeepClone();
         var atomsBefore = root[LocalProjectStateCompatibility.AccountStateKey]!["inactive"]![TargetKey]!["atoms"]!.DeepClone();
         var result = Apply(root);
         var updated = TargetGlobals(result);
@@ -125,6 +139,9 @@ public sealed class LocalProjectStateCompatibilityTests
         Assert.Null(updated["thread-project-assignments"]!["local-thread"]);
         Assert.DoesNotContain(updated["project-order"]!.AsArray(), v => v!.GetValue<string>() == "local-project");
         Assert.Empty(updated["pinned-project-ids"]!.AsArray());
+        Assert.Null(updated[serverMap]!["local:home"]!["local-project"]);
+        Assert.Equal("cloud-server-id", updated[serverMap]!["local:home"]!["g-p-cloud"]!.GetValue<string>());
+        Assert.True(JsonNode.DeepEquals(old[serverMap]!["ssh:other"], updated[serverMap]!["ssh:other"]));
         Assert.True(JsonNode.DeepEquals(atomsBefore, result[LocalProjectStateCompatibility.AccountStateKey]!["inactive"]![TargetKey]!["atoms"]));
         Assert.Null(LocalProjectStateCompatibility.Prepare(Encoding.UTF8.GetBytes(result.ToJsonString()), Credential()));
     }

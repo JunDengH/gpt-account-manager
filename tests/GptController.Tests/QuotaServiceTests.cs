@@ -9,6 +9,20 @@ namespace GptController.Tests;
 public sealed class QuotaServiceTests
 {
     [Fact]
+    public async Task AlreadyCancelledRefreshDoesNotPreventRetry()
+    {
+        await using var harness = await QuotaHarness.CreateAsync(
+            isActive: false, accessTokenExpiration: DateTimeOffset.UtcNow.AddMinutes(10));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            harness.Service.RefreshAsync(harness.Profile.Id, cancellationToken: new CancellationToken(true)));
+
+        var updated = await harness.Service.RefreshAsync(harness.Profile.Id);
+
+        Assert.Equal(QuotaStatus.Fresh, updated.Quota?.Status);
+        Assert.Equal(1, harness.Factory.StartCount);
+    }
+
+    [Fact]
     public async Task ActiveProbeKeepsRefreshTokenInIsolatedCodexHome()
     {
         await using var harness = await QuotaHarness.CreateAsync(

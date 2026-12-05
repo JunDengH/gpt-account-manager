@@ -338,6 +338,8 @@ public sealed class CodexAppServerClient : ICodexAppServerClient
                     ReadString(parameters, "error") ?? "ChatGPT login did not complete.");
             }
         }
+
+        throw new EndOfStreamException("Codex app-server exited before confirming the login.");
     }
 
     public async Task<JsonElement> RequestAsync(

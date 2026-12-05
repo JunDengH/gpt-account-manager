@@ -127,6 +127,20 @@ public sealed class OAuthAccountServiceTests : IDisposable
         Assert.Equal(2, (await vault.LoadProfilesAsync()).Count);
     }
 
+    [Fact]
+    public async Task InvalidLoginAddressStopsBeforeBrowserOpens()
+    {
+        var paths = CreatePaths();
+        var vault = new ProfileVault(paths);
+        var browserOpened = false;
+        var service = CreateService(paths, vault, CreateCredential("workspace", "refresh"),
+            new AccountReadMetadata(null, null, "workspace"), "relative/login", _ => browserOpened = true);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => service.AddAccountAsync());
+        Assert.False(browserOpened);
+        Assert.Empty(await vault.LoadProfilesAsync());
+    }
+
     public void Dispose()
     {
         try
@@ -153,17 +167,19 @@ public sealed class OAuthAccountServiceTests : IDisposable
         AppPaths paths,
         ProfileVault vault,
         byte[] credential,
-        AccountReadMetadata accountRead) =>
+        AccountReadMetadata accountRead,
+        string authUrl = "https://example.invalid/login",
+        Action<string>? openBrowser = null) =>
         new(
             paths,
             vault,
             new StubRuntimeLocator(),
-            new StubAppServerFactory(credential, accountRead),
+            new StubAppServerFactory(credential, accountRead, authUrl),
             new AccountMetadataService(),
             new QuotaParser(),
             new OperationGate(),
             new RedactingLogger(paths),
-            openBrowser: _ => { });
+            openBrowser: openBrowser ?? (_ => { }));
 
     private sealed class StubRuntimeLocator : ICodexRuntimeLocator
     {
@@ -177,7 +193,8 @@ public sealed class OAuthAccountServiceTests : IDisposable
 
     private sealed class StubAppServerFactory(
         byte[] credential,
-        AccountReadMetadata accountRead)
+        AccountReadMetadata accountRead,
+        string authUrl)
         : ICodexAppServerClientFactory
     {
         public async Task<ICodexAppServerClient> StartAsync(
@@ -190,11 +207,11 @@ public sealed class OAuthAccountServiceTests : IDisposable
                 Path.Combine(codexHome, "auth.json"),
                 credential,
                 cancellationToken);
-            return new StubAppServerClient(accountRead);
+            return new StubAppServerClient(accountRead, authUrl);
         }
     }
 
-    private sealed class StubAppServerClient(AccountReadMetadata accountRead)
+    private sealed class StubAppServerClient(AccountReadMetadata accountRead, string authUrl)
         : ICodexAppServerClient
     {
         public Task<AccountReadMetadata> ReadAccountAsync(
@@ -210,7 +227,7 @@ public sealed class OAuthAccountServiceTests : IDisposable
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new LoginStartResult(
                 "login-id",
-                "https://example.invalid/login"));
+                authUrl));
 
         public Task WaitForLoginCompletedAsync(
             string loginId,

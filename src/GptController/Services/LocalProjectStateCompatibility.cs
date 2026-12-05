@@ -31,6 +31,9 @@ internal static class LocalProjectStateCompatibility
         }
 
         var projects = new JsonObject();
+        foreach (var scope in scopes)
+            if (scope.ContainsKey("local-projects") && scope["local-projects"] is not JsonObject)
+                throw new InvalidDataException("Codex 本地项目列表格式已变化，已取消切换以保留原数据。");
         // An explicit active list (including an empty list) is authoritative.
         // Inactive caches are a bootstrap source only, never evidence to undo a
         // removal made in the active account.
@@ -99,6 +102,9 @@ internal static class LocalProjectStateCompatibility
             MergeArray(target, scopes, key, projects.ContainsKey);
         MergeMap(target, scopes, "project-appearances", (id, _) => projects.ContainsKey(id));
         var serverIds = target["app-server-project-id-by-legacy-project-id-by-host"] as JsonObject ?? new JsonObject();
+        foreach (var host in serverIds)
+            if (host.Key.StartsWith("local:", StringComparison.Ordinal) && host.Value is JsonObject localIds)
+                foreach (var id in removedIds) localIds.Remove(id);
         foreach (var scope in scopes)
             if (scope["app-server-project-id-by-legacy-project-id-by-host"] is JsonObject hosts)
                 foreach (var host in hosts.Where(h => h.Key.StartsWith("local:", StringComparison.Ordinal)).ToList())

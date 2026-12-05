@@ -1242,18 +1242,18 @@ public sealed class ConnectionSwitchCoordinator
                 SwitchStatus.ProcessBlocked,
                 "仍有共享认证的 Codex 服务正在运行：" + string.Join("、", blockers) + "。请关闭后重试。");
         }
-        catch (TimeoutException)
+        catch (Exception exception) when (exception is TimeoutException or IOException)
         {
             if (!await RestartIfNeededAsync(wasRunning, cancellationToken))
             {
                 return SwitchResult.Failure(
                     SwitchStatus.Failed,
-                    "共享认证进程检查超时，且 ChatGPT 未能重新启动。");
+                    "无法完成共享认证进程检查，且 ChatGPT 未能重新启动。");
             }
 
             return SwitchResult.Failure(
                 SwitchStatus.ProcessBlocked,
-                "检查共享认证进程超时。为保护当前连接，已取消切换。");
+                "无法完成共享认证进程检查，已取消切换。");
         }
     }
 

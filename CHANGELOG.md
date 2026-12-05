@@ -7,6 +7,14 @@ project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Allow quota refreshes to retry after cancellation and share concurrent requests for the same account.
+- Keep the switch journal available when credential rollback is blocked. Restore the active profile and restart the client if switch preparation fails.
+- Stop switching when shared-process inspection fails or the local project catalog has an unknown format. Remove stale local server mappings for deleted projects.
+- Require an HTTPS browser address and a confirmed login notification during OAuth sign-in.
+- Build the installer from the selected packaging output directory and validate release tags before using their version in later steps.
+
 ## [1.4.4] - 2026-11-08
 
 ### Fixed
